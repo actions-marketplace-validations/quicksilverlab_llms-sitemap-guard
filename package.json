@@ -1,0 +1,21 @@
+{
+  "name": "@quicksilverlab/llms-sitemap-guard",
+  "version": "1.0.0",
+  "description": "Zero-dependency CI GitHub Action & CLI that audits /llms.txt, /sitemap.xml, robots.txt, and canonical/OG metadata for broken 404s and UTF-8 mojibake.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://quicksilverlab.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/quicksilverlab/llms-sitemap-guard.git"
+  },
+  "bin": {
+    "llms-sitemap-guard": "./bin/cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/guard.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
