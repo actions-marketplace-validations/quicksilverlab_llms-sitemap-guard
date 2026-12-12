@@ -67,3 +67,37 @@ test("runAudit end-to-end catches 404s, mojibake, and recurses sitemap index cle
     srv.close();
   }
 });
+
+test("mojibake check only inspects same-origin pages and ignores external docs quoting mojibake", async () => {
+  let extBase = "";
+  const extSrv = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end("<html><body>Example mojibake docs: â€” â†’ Â·</body></html>");
+  });
+  await new Promise((r) => extSrv.listen(0, "127.0.0.1", r));
+  extBase = `http://127.0.0.1:${extSrv.address().port}`;
+
+  let mainBase = "";
+  const mainSrv = http.createServer((req, res) => {
+    if (req.url === "/llms.txt") {
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end(`# Main\n- [Home](${mainBase}/)\n- [External](${extBase}/readme)\n`);
+    } else {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end("<html><body>Clean UTF-8 — OK</body></html>");
+    }
+  });
+  await new Promise((r) => mainSrv.listen(0, "127.0.0.1", r));
+  mainBase = `http://127.0.0.1:${mainSrv.address().port}`;
+
+  try {
+    const rep = await runAudit({ url: mainBase, checkSitemap: false, concurrency: 4, timeoutMs: 3000 });
+    assert.equal(rep.totals.checked, 2);
+    assert.equal(rep.totals.ok, 2);
+    assert.equal(rep.totals.broken, 0);
+    assert.equal(rep.totals.mojibake, 0);
+  } finally {
+    mainSrv.close();
+    extSrv.close();
+  }
+});
