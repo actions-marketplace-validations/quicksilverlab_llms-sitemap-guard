@@ -1,0 +1,70 @@
+name: 'llms.txt & Sitemap Integrity Guard'
+description: 'Audit /llms.txt, /sitemap.xml, and robots.txt for broken 404 URLs, UTF-8 mojibake, and missing canonicals in CI.'
+author: 'Quicksilver Lab'
+branding:
+  icon: 'check-circle'
+  color: 'green'
+
+inputs:
+  url:
+    description: 'Target site origin (e.g. https://example.com)'
+    required: true
+  check_llms:
+    description: 'Audit /llms.txt links (true/false)'
+    required: false
+    default: 'true'
+  check_sitemap:
+    description: 'Audit /sitemap.xml URLs (true/false)'
+    required: false
+    default: 'true'
+  check_mojibake:
+    description: 'Flag common UTF-8 mojibake sequences in HTML/text responses (true/false)'
+    required: false
+    default: 'true'
+  max_urls:
+    description: 'Maximum unique URLs to verify per run'
+    required: false
+    default: '250'
+  concurrency:
+    description: 'Concurrent HTTP checks (1-20)'
+    required: false
+    default: '10'
+  timeout_ms:
+    description: 'Per-request timeout in milliseconds'
+    required: false
+    default: '10000'
+  fail_on_broken:
+    description: 'Exit non-zero if any broken URL or mojibake issue is detected'
+    required: false
+    default: 'true'
+
+outputs:
+  checked_count:
+    description: 'Total unique URLs checked'
+    value: ${{ steps.run.outputs.checked_count }}
+  ok_count:
+    description: 'Count of healthy HTTP 2xx/3xx URLs'
+    value: ${{ steps.run.outputs.ok_count }}
+  broken_count:
+    description: 'Count of broken URLs (4xx/5xx/network error)'
+    value: ${{ steps.run.outputs.broken_count }}
+  mojibake_count:
+    description: 'Count of pages containing UTF-8 mojibake artifacts'
+    value: ${{ steps.run.outputs.mojibake_count }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run llms.txt & Sitemap Integrity Guard
+      id: run
+      shell: bash
+      env:
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_CHECK_LLMS: ${{ inputs.check_llms }}
+        INPUT_CHECK_SITEMAP: ${{ inputs.check_sitemap }}
+        INPUT_CHECK_MOJIBAKE: ${{ inputs.check_mojibake }}
+        INPUT_MAX_URLS: ${{ inputs.max_urls }}
+        INPUT_CONCURRENCY: ${{ inputs.concurrency }}
+        INPUT_TIMEOUT_MS: ${{ inputs.timeout_ms }}
+        INPUT_FAIL_ON_BROKEN: ${{ inputs.fail_on_broken }}
+      run: node "${{ github.action_path }}/bin/cli.mjs" --ci
