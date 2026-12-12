@@ -128,7 +128,9 @@ export async function runAudit({
     while (cursor < allUrls.length) {
       const target = allUrls[cursor++];
       const r = await fetchWithTimeout(target, timeoutMs, userAgent);
-      const moj = checkMojibake && r.ok ? detectMojibake(r.body) : null;
+      let isSameOrigin = false;
+      try { isSameOrigin = new URL(target).origin === origin; } catch {}
+      const moj = checkMojibake && r.ok && isSameOrigin ? detectMojibake(r.body) : null;
       results.push({
         url: target,
         sources: [...urlSources.get(target)],
