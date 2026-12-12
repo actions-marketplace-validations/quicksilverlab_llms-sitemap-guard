@@ -20,7 +20,7 @@ jobs:
   crawl-integrity:
     runs-on: ubuntu-latest
     steps:
-      - uses: quicksilverlab/llms-sitemap-guard@v1
+      - uses: quicksilverlab/llms-sitemap-guard@v1.0.1
         with:
           url: https://example.com
           check_llms: 'true'
