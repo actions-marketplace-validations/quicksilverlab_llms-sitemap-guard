@@ -1,5 +1,5 @@
 name: 'llms.txt & Sitemap Integrity Guard'
-description: 'Audit /llms.txt, /sitemap.xml, and robots.txt for broken 404 URLs, UTF-8 mojibake, and missing canonicals in CI.'
+description: 'Check llms.txt and sitemap links for broken URLs, HTML fallback manifests and common UTF-8 errors in CI.'
 author: 'Quicksilver Lab'
 branding:
   icon: 'check-circle'
@@ -34,7 +34,7 @@ inputs:
     required: false
     default: '10000'
   fail_on_broken:
-    description: 'Exit non-zero if any broken URL or mojibake issue is detected'
+    description: 'Exit non-zero on a broken URL, a manifest error or a mojibake finding'
     required: false
     default: 'true'
 

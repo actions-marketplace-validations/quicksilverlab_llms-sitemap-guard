@@ -24,6 +24,68 @@ test("detectMojibake flags common UTF-8 decoding corruption and passes clean UTF
   assert.equal(detectMojibake("Broken Â· dot"), "Â·");
 });
 
+test("HTTP 200 HTML fallbacks fail both checks without crawling the page's links", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    calls.push(url);
+    return new Response('<!-- fallback -->\n<!doctype html><body><a href="https://placeholder.test/">Home</a></body>', {
+      headers: { "content-type": url.endsWith(".xml") ? "application/xml" : "text/html; charset=utf-8" }
+    });
+  });
+  const report = await runAudit({ url: "https://demo.test" });
+  assert.deepEqual(calls, ["https://demo.test/llms.txt", "https://demo.test/sitemap.xml"]);
+  assert.equal(report.totals.checked, 0);
+  assert.equal(report.totals.manifestErrors, 2);
+  assert.match(formatMarkdownSummary(report), /^## ❌/);
+  assert.match(formatMarkdownSummary(report), /HTML page/);
+});
+
+test("a valid XML index cannot mask empty, malformed or fallback child manifests", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const docs = {
+      "/sitemap.xml": '<?xml version="1.0"?>\n<!-- ok --><sitemapindex xmlns="urn:sample">' +
+        ["zero", "wrong", "home"].map(name => `<sitemap><loc>https://demo.test/${name}</loc></sitemap>`).join("") +
+        "</sitemapindex>",
+      "/zero": "<urlset><!-- <loc>https://demo.test/ignored</loc> --></urlset>",
+      "/wrong": "<feed><loc>https://demo.test/ignored</loc></feed>",
+      "/home": "<html><body>Home</body></html>"
+    };
+    return new Response(docs[new URL(url).pathname], { headers: { "content-type": "text/plain" } });
+  });
+  const report = await runAudit({ url: "https://demo.test", checkLlms: false });
+  assert.equal(report.manifests[0].ok, true);
+  assert.deepEqual(report.manifestErrors.map(m => m.path), ["/zero", "/wrong", "/home"]);
+  assert.equal(report.totals.checked, 0);
+});
+
+test("empty or HTML-shaped text/plain llms files fail even when sitemap checks are disabled", async (t) => {
+  const documents = [" \n", "<main>Home</main>", "<meta charset=utf-8><title>Home</title>", "<h1>Home</h1>"];
+  let index = 0;
+  t.mock.method(globalThis, "fetch", async () => new Response(documents[index++], { headers: { "content-type": "text/plain" } }));
+  for (let i = 0; i < documents.length; i++) {
+    const report = await runAudit({ url: "https://demo.test", checkSitemap: false });
+    assert.equal(report.totals.manifestErrors, 1);
+    assert.equal(report.totals.checked, 0);
+  }
+});
+
+test("a stylesheet query leaves a valid sitemap intact and hidden draft links stay out of the audit", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    calls.push(url);
+    if (url.endsWith("/llms.txt")) return new Response("# Docs\n<!-- [Old](https://demo.test/old) -->");
+    if (url.endsWith("/sitemap.xml")) return new Response(
+      '<?xml version="1.0"?>\n<?xml-stylesheet href="/style.xsl?v=2" type="text/xsl"?>\n' +
+      '<urlset><url><loc>https://demo.test/guide</loc></url></urlset>',
+      { headers: { "content-type": "application/xml" } });
+    return new Response("<h1>Guide</h1>", { headers: { "content-type": "text/html" } });
+  });
+  const report = await runAudit({ url: "https://demo.test" });
+  assert.equal(report.totals.manifestErrors, 0);
+  assert.equal(report.totals.ok, 1);
+  assert.deepEqual(calls, ["https://demo.test/llms.txt", "https://demo.test/sitemap.xml", "https://demo.test/guide"]);
+});
+
 test("runAudit end-to-end catches 404s, mojibake, and recurses sitemap index cleanly", async () => {
   let base = "";
   const srv = http.createServer((req, res) => {

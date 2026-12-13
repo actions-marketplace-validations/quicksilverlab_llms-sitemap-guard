@@ -44,6 +44,20 @@ export function detectMojibake(text) {
   return m ? m[0] : null;
 }
 
+// A static host can serve its HTML catch-all route for missing manifests with
+// HTTP 200. Reject it before extracting links or following nested sitemaps.
+function manifestError(response, sitemap = false) {
+  if (!response.ok) return response.error || `HTTP ${response.status}`;
+  const body = response.body.replace(/<!--[\s\S]*?-->/g, "").trim().replace(/^(?:<\?[\s\S]*?\?>\s*)+/, "");
+  if (/^(?:text\/html|application\/xhtml\+xml)\b/i.test(response.contentType) ||
+      /^(?:<!doctype\s+html\b|<(?:html|head|body|title|main|div|script|meta|style|link|h[1-6])\b)/i.test(body)) {
+    return "Received an HTML page instead of a manifest";
+  }
+  if (!body) return "Empty or unreadable manifest";
+  if (sitemap && !/^<(?:urlset|sitemapindex)(?:\s|>)/i.test(body)) return "Expected a sitemap urlset or sitemapindex";
+  return null;
+}
+
 async function fetchWithTimeout(url, timeoutMs, userAgent) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -91,10 +105,11 @@ export async function runAudit({
   if (checkLlms) {
     const llmsUrl = `${origin}/llms.txt`;
     const r = await fetchWithTimeout(llmsUrl, timeoutMs, userAgent);
-    const moj = checkMojibake && r.ok ? detectMojibake(r.body) : null;
-    const found = r.ok ? extractMarkdownUrls(r.body) : [];
+    const error = manifestError(r);
+    const moj = checkMojibake && !error ? detectMojibake(r.body) : null;
+    const found = error ? [] : extractMarkdownUrls(r.body.replace(/<!--[\s\S]*?-->/g, ""));
     for (const u of found) addUrl(u, "/llms.txt");
-    manifests.push({ path: "/llms.txt", url: llmsUrl, status: r.status, ok: r.ok, urlCount: found.length, mojibake: moj, error: r.error || null });
+    manifests.push({ path: "/llms.txt", url: llmsUrl, status: r.status, ok: !error, urlCount: found.length, mojibake: moj, error });
   }
 
   if (checkSitemap) {
@@ -105,11 +120,16 @@ export async function runAudit({
       if (visited.has(smUrl)) continue;
       visited.add(smUrl);
       const r = await fetchWithTimeout(smUrl, timeoutMs, userAgent);
-      if (!r.ok) {
-        manifests.push({ path: new URL(smUrl).pathname, url: smUrl, status: r.status, ok: false, urlCount: 0, mojibake: null, error: r.error || null });
+      const error = manifestError(r, true);
+      if (error) {
+        manifests.push({ path: new URL(smUrl).pathname, url: smUrl, status: r.status, ok: false, urlCount: 0, mojibake: null, error });
         continue;
       }
-      const { isIndex, locs } = extractSitemapUrls(r.body);
+      const { isIndex, locs } = extractSitemapUrls(r.body.replace(/<!--[\s\S]*?-->/g, ""));
+      if (!locs.length) {
+        manifests.push({ path: new URL(smUrl).pathname, url: smUrl, status: r.status, ok: false, urlCount: 0, mojibake: null, error: "No usable sitemap locations" });
+        continue;
+      }
       manifests.push({ path: new URL(smUrl).pathname, url: smUrl, status: r.status, ok: true, isIndex, urlCount: locs.length, mojibake: null, error: null });
       if (isIndex) {
         for (const child of locs.slice(0, 8)) queue.push(child);
@@ -185,7 +205,7 @@ export function formatMarkdownSummary(report) {
   if (manifests.length) {
     lines.push("### Manifests", "| Manifest | Status | URLs Found |", "| :--- | :--- | ---: |");
     for (const m of manifests) {
-      lines.push(`| \`${m.path}\` | ${m.ok ? `HTTP ${m.status}` : `FAIL (${m.status || m.error})`} | ${m.urlCount} |`);
+      lines.push(`| \`${m.path}\` | ${m.ok ? `HTTP ${m.status}` : `FAIL (${m.error || m.status})`} | ${m.urlCount} |`);
     }
     lines.push("");
   }
